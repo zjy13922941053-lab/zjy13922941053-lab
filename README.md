@@ -7,7 +7,7 @@ My work begins with a simple curiosity: how do people come to understand who the
 ## Where I am now
 
 - Working in the **Strategy Center at Mico World**, with a focus shaped by talent strategy and the global AI entertainment landscape
-- Incoming **MSc Human Resources and Organisations** student at the **London School of Economics and Political Science**, starting September 2026
+- Incoming **MSc in Human Resources and Organisations (Human Resource Management/CIPD)** student at the **London School of Economics and Political Science**, starting September 2026
 - Human Resource Management graduate from **Xi’an Jiaotong-Liverpool University**
 - Previously worked in HR at **ByteDance** and **BIGO**
 
