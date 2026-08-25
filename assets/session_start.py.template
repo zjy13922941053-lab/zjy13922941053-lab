@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Template for the session-start hook.
+
+Injects a short recovery context after compaction.
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+
+RECOVERY_CONTEXT = (
+    "上下文刚刚完成压缩。继续工作前必须依次读取：\n"
+    "1. AGENTS.md\n"
+    "2. docs/PROJECT_CONTEXT.md\n"
+    "3. PLANS.md\n"
+    "4. docs/HANDOFF.md\n"
+    "5. .codex/memory-state/pre-compact.json\n"
+    "6. git status\n"
+    "7. git diff\n"
+    "8. 下一步涉及的实际代码\n\n"
+    "实际代码和 git diff 高于记忆文件。\n"
+    "如发现冲突，先报告差异，不得立即修改代码。\n"
+    "如果压缩次数达到换会话阈值，更新 HANDOFF 后停止开发并提醒用户新开对话。"
+)
+
+
+def find_repo_root(start: Path) -> Path | None:
+    proc = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=start, capture_output=True, text=True)
+    if proc.returncode != 0:
+        return None
+    return Path(proc.stdout.strip())
+
+
+def emit(payload: dict) -> None:
+    sys.stdout.write(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+
+
+def main() -> int:
+    cwd = Path.cwd()
+    repo = find_repo_root(cwd)
+    if repo is None:
+        emit({"additionalContext": RECOVERY_CONTEXT})
+        return 0
+
+    state_dir = repo / ".codex" / "memory-state"
+    pre_compact = state_dir / "pre-compact.json"
+    session = state_dir / "session.json"
+    extra = RECOVERY_CONTEXT
+    if session.exists():
+        try:
+            data = json.loads(session.read_text(encoding="utf-8"))
+            threshold = data.get("threshold")
+            compact_count = data.get("compactCount")
+            if isinstance(threshold, int) and isinstance(compact_count, int) and compact_count >= threshold:
+                extra += "\n\n已达到换会话阈值：先更新 HANDOFF，再停止业务代码修改。"
+        except Exception:
+            pass
+    if pre_compact.exists():
+        extra += "\n\n已发现 pre-compact 快照，请将其作为机械事实参考，而不是语义总结。"
+    emit({"additionalContext": extra})
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

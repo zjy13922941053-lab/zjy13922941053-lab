@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "settings": {
+    "stateDir": ".codex/memory-state",
+    "sessionCompactThreshold": 3
+  },
+  "hooks": {
+    "pre_compact": {
+      "enabled": true,
+      "modes": ["manual", "auto"],
+      "script": ".codex/hooks/pre_compact.py"
+    },
+    "post_compact": {
+      "enabled": true,
+      "modes": ["manual", "auto"],
+      "script": ".codex/hooks/post_compact.py"
+    },
+    "session_start": {
+      "enabled": true,
+      "matcher": "^compact$",
+      "script": ".codex/hooks/session_start.py"
+    }
+  }
+}

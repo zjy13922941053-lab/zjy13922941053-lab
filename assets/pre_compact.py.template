@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""Template for the pre-compact hook.
+
+Deterministic, local-only snapshot. Does not read transcripts, secrets, or the network.
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+def run_git(repo: Path | None, *args: str) -> str:
+    if repo is None:
+        return "待确认"
+    proc = subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True)
+    return proc.stdout.strip() if proc.returncode == 0 else ""
+
+
+def find_repo_root(start: Path) -> Path | None:
+    proc = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=start, capture_output=True, text=True)
+    if proc.returncode != 0:
+        return None
+    return Path(proc.stdout.strip())
+
+
+def read_latest_test_status(state_dir: Path) -> str:
+    session_file = state_dir / "session.json"
+    if not session_file.exists():
+        return "待确认"
+    try:
+        data = json.loads(session_file.read_text(encoding="utf-8"))
+    except Exception:
+        return "待确认"
+    value = data.get("latestTestStatus", "待确认")
+    return value if isinstance(value, str) and value else "待确认"
+
+
+def main() -> int:
+    cwd = Path.cwd()
+    repo = find_repo_root(cwd)
+    state_dir = (repo or cwd) / ".codex" / "memory-state"
+    state_dir.mkdir(parents=True, exist_ok=True)
+    snapshot = {
+        "schemaVersion": 1,
+        "capturedAt": datetime.now(timezone.utc).astimezone().isoformat(),
+        "workingDirectory": str(cwd),
+        "isGitRepo": repo is not None,
+        "currentBranch": run_git(repo, "branch", "--show-current") if repo else "待确认",
+        "gitStatusShort": run_git(repo, "status", "--short") if repo else "待确认",
+        "gitDiffStat": run_git(repo, "diff", "--stat") if repo else "待确认",
+        "latestTestStatus": read_latest_test_status(state_dir),
+    }
+    (state_dir / "pre-compact.json").write_text(json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Template for the post-compact hook.
+
+Keeps the session counter and emits restore or stop reminders.
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+def find_repo_root(start: Path) -> Path | None:
+    proc = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=start, capture_output=True, text=True)
+    if proc.returncode != 0:
+        return None
+    return Path(proc.stdout.strip())
+
+
+def read_json(path: Path, default: dict) -> dict:
+    if not path.exists():
+        return default
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else default
+    except Exception:
+        return default
+
+
+def load_threshold(repo: Path) -> int:
+    hooks_file = repo / ".codex" / "hooks.json"
+    hooks = read_json(hooks_file, {})
+    settings = hooks.get("settings", {}) if isinstance(hooks.get("settings", {}), dict) else {}
+    raw = settings.get("sessionCompactThreshold", 3)
+    try:
+        threshold = int(raw)
+    except Exception:
+        threshold = 3
+    return threshold if threshold > 0 else 3
+
+
+def emit(payload: dict) -> None:
+    sys.stdout.write(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+
+
+def main() -> int:
+    cwd = Path.cwd()
+    repo = find_repo_root(cwd)
+    if repo is None:
+        emit({"systemMessage": "无法确认 Git 仓库，post-compact hook 未写入会话状态。"})
+        return 0
+
+    state_dir = repo / ".codex" / "memory-state"
+    state_dir.mkdir(parents=True, exist_ok=True)
+    session_file = state_dir / "session.json"
+    session = read_json(session_file, {
+        "schemaVersion": 1,
+        "sessionId": datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ"),
+        "compactCount": 0,
+    })
+    threshold = load_threshold(repo)
+    compact_count = int(session.get("compactCount", 0) or 0) + 1
+    session.update({
+        "schemaVersion": 1,
+        "compactCount": compact_count,
+        "threshold": threshold,
+        "lastCompactAt": datetime.now(timezone.utc).astimezone().isoformat(),
+    })
+    session_file.write_text(json.dumps(session, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    if compact_count >= threshold:
+        emit({
+            "systemMessage": (
+                f"已达到压缩阈值（{threshold}）。先更新 PLANS.md 和 docs/HANDOFF.md，"
+                "停止继续修改业务代码，并提醒用户新开对话。"
+                "可复制的恢复指令：Use $layered-project-memory to resume work in this repository."
+            ),
+            "shouldStopDevelopment": True,
+            "compactCount": compact_count,
+            "threshold": threshold,
+        })
+    else:
+        emit({
+            "systemMessage": (
+                "上下文已压缩。继续工作前请从分层记忆恢复，并先读取 AGENTS.md、"
+                "docs/PROJECT_CONTEXT.md、PLANS.md、docs/HANDOFF.md 和 .codex/memory-state/pre-compact.json。"
+            ),
+            "shouldStopDevelopment": False,
+            "compactCount": compact_count,
+            "threshold": threshold,
+        })
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
